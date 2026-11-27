@@ -80,7 +80,7 @@ export function weekContour(levels: readonly number[], bar: number, variation: n
   return (bar % 4 < 2) === (variation < 0.7) ? contours.arch : contours.dip
 }
 
-export function melodyPitch(root: number, scale: Scale, chord: number[], level: number, chordWeight: number, previous?: number, contour = 0): number {
+export function melodyPitch(root: number, scale: Scale, chord: number[], level: number, chordWeight: number, previous?: number, contour = 0, repeatPenalty = 2): number {
   const target = root + 2 + 18 * level + contour
   const chordClasses = chord.map(note => (note - root) % 12)
   let best = root
@@ -90,7 +90,7 @@ export function melodyPitch(root: number, scale: Scale, chord: number[], level: 
     const midi = root + interval
     if (!scales[scale].includes(pitchClass) || (previous !== undefined && Math.abs(previous - midi) > 7)) continue
     const score = Math.abs(midi - target) - (chordClasses.includes(pitchClass) ? chordWeight : 0)
-      + (midi === previous ? 2 : 0)
+      + (midi === previous ? repeatPenalty : 0)
     if (score < bestScore) {
       best = midi
       bestScore = score

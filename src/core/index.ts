@@ -13,6 +13,8 @@ const arrangementPatterns = {
   chaabi: { bassSteps: [0, 3], bassDuration: 2.4, gate: 0.6, hats: [1, 3, 4, 6, 7], percussion: true },
   metal: { bassSteps: [0, 4], bassDuration: 2.8, gate: 0.56, hats: [1, 3, 5, 7], percussion: true },
 }
+export type Articulation = 'muted' | 'ringing'
+
 export interface NoteEvent {
   step: number
   midi: number
@@ -20,6 +22,7 @@ export interface NoteEvent {
   velocity: number
   voice: 'pad' | 'bass' | 'melody' | 'kick' | 'hat' | 'snare'
   harmony?: number[]
+  articulation?: Articulation
   jitterSeconds: number
 }
 
@@ -78,12 +81,12 @@ export function buildSong(username: string, days: readonly ContributionDay[], op
   const notes: NoteEvent[] = []
   let previous: number | undefined
 
-  function add(voice: NoteEvent['voice'], step: number, midi: number, durationSteps: number, velocity: number, harmony?: number[]) {
+  function add(voice: NoteEvent['voice'], step: number, midi: number, durationSteps: number, velocity: number, harmony?: number[], articulation?: Articulation) {
     const random = seededRandom(seed ^ Math.imul(step * voices.length + voices.indexOf(voice) + 1, 0x9e3779b1))
     const jitterSeconds = (random() - 0.5) * 0.02
     const humanVelocity = velocity * (0.95 + random() * 0.10)
     notes.push({
-      voice, step, midi, durationSteps, harmony, jitterSeconds,
+      voice, step, midi, durationSteps, harmony, articulation, jitterSeconds,
       velocity: voice === 'melody' ? Math.max(0.3, Math.min(0.9, humanVelocity)) : humanVelocity,
     })
   }
@@ -156,13 +159,24 @@ export function buildSong(username: string, days: readonly ContributionDay[], op
       const level = dayLevels[day]
       const cadence = bar % 4 === 3 && day === finalDay
       const accent = level >= 0.8 && level - (dayLevels[day - 1] ?? 0) >= 0.25
-      const chordWeight = cadence ? 7 : (day % 2 === 0 ? 3 : 1) + variation
-      const pitchShape = contour[day] + (bar % 8 >= 4 ? 2 : -1) + (cadence ? -3 : 0)
-      const midi = melodyPitch(meta.root, meta.scale, day < 4 ? chord : secondChord, level, chordWeight, previous, pitchShape)
+      const ringing = cadence || accent || (day % 4 === 2 && level >= 0.75)
+      const articulation = style === 'metal' ? (ringing ? 'ringing' : 'muted') : undefined
+      const chordWeight = cadence ? 7 : style === 'metal' ? 6 : (day % 2 === 0 ? 3 : 1) + variation
+      const phraseShape = contour[day] + (bar % 8 >= 4 ? 2 : -1) + (cadence ? -3 : 0)
+      const pitchShape = style === 'metal'
+        ? 0.35 * phraseShape - 8 - 8 * level + (ringing ? 5 : 0)
+        : phraseShape + (style === 'chaabi' ? [2, 4, 1, 5, 2, 4, 1][day] : 0)
+      const midi = melodyPitch(
+        meta.root, meta.scale, day < 4 ? chord : secondChord, level, chordWeight, previous, pitchShape, style === 'metal' ? 0.25 : 2,
+      )
       const sustain = dayCounts[day + 1] ? 0 : cadence ? 0.64 : 0.30
-      const duration = Math.min(day === 6 ? 1.6 : 1.3, (0.28 + 0.5 * level + sustain) * pattern.gate)
+      const gate = style === 'metal'
+        ? ringing ? 0.65 + 0.42 * level : 0.22 + 0.23 * level
+        : (0.28 + 0.5 * level + sustain) * pattern.gate * (style === 'chaabi' && ringing ? 1.35 : 1)
+      const duration = Math.min(day === 6 ? 1.6 : 1.3, gate)
       const velocity = 0.3 + 0.48 * level + (double ? 0.06 : 0) + (accent ? 0.06 : 0)
-      add('melody', step, midi, duration, velocity, double ? [midi + 12] : undefined)
+      const octave = double && (style !== 'metal' || ringing) ? [midi + 12] : undefined
+      add('melody', step, midi, duration, velocity, octave, articulation)
       previous = midi
     }
   }

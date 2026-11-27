@@ -141,3 +141,16 @@ it('gives Chaâbi and Metal different rhythms without changing calendar timing',
   expect(metal.notes.filter(note => note.voice === 'pad').length).toBeGreaterThan(chaabi.notes.filter(note => note.voice === 'pad').length)
   expect(chordForDegree(60, 'minor', 5)).toEqual([68, 72, 75])
 })
+
+it('voices the same commit dates as picked Chaâbi and muted or ringing Metal phrases', () => {
+  const days = calendar(day => 1 + day % 7)
+  const notes = (arrangement: 'chaabi' | 'metal') =>
+    buildSong('genre articulation', days, { arrangement }).notes.filter(note => note.voice === 'melody')
+  const chaabi = notes('chaabi')
+  const metal = notes('metal')
+  expect(chaabi.map(note => note.step)).toEqual(metal.map(note => note.step))
+  expect(chaabi.map(note => note.midi)).not.toEqual(metal.map(note => note.midi))
+  expect(metal.some(note => note.articulation === 'muted' && note.durationSteps < 0.45)).toBe(true)
+  expect(metal.some(note => note.articulation === 'ringing' && note.durationSteps > 0.65)).toBe(true)
+  expect(metal.filter(note => note.articulation === 'muted').every(note => note.harmony === undefined)).toBe(true)
+})
