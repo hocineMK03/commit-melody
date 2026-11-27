@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { GET as getCalendar } from '@/app/api/u/[...segments]/route'
+import { fetchContributionCalendar } from './calendar'
 import { calendarStats, loadProfile } from './profile'
 
 const fixture = '<td id="d2" data-date="2026-11-02"></td><td id="d1" data-date="2026-11-01"></td><tool-tip for="d1">1,004 contributions on November 1st.</tool-tip><tool-tip for="d2">1 contribution on November 2nd.</tool-tip>'
@@ -34,4 +35,28 @@ it('counts a contribution streak by date and resets it across missing days', () 
     { date: '2026-11-01', count: 5 },
     { date: '2026-11-04', count: 3 },
   ]).longest).toBe(2)
+})
+
+
+it('shares simultaneous requests and retries a failed calendar fetch without Next caching', async () => {
+  const fetcher = vi.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(new Response(fixture))
+  vi.stubGlobal('fetch', fetcher)
+  const [first, second] = await Promise.all([fetchContributionCalendar('retry-test'), fetchContributionCalendar('retry-test')])
+  expect(first).toEqual(second)
+  expect(first?.[0].count).toBe(1004)
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  expect(fetcher.mock.calls[1][1]).toMatchObject({ cache: 'no-store' })
+  expect(await fetchContributionCalendar('retry-test')).toEqual(first)
+  expect(fetcher).toHaveBeenCalledTimes(2)
+})
+
+it('serves the previous calendar after the refresh and retry both fail', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+  const fetcher = vi.fn().mockResolvedValueOnce(new Response(fixture)).mockRejectedValue(new Error('network down'))
+  vi.stubGlobal('fetch', fetcher)
+  const first = await fetchContributionCalendar('stale-test')
+  now.mockReturnValue(1_000_000 + 86_400_001)
+  expect(await fetchContributionCalendar('stale-test')).toEqual(first)
+  expect(await fetchContributionCalendar('stale-test')).toEqual(first)
+  expect(fetcher).toHaveBeenCalledTimes(3)
 })

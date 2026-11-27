@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import Player from '@/components/player'
 import Embed from '@/components/embed'
+import RetryProfile from '@/components/retry-profile'
 import { isUsername, loadProfile } from '@/lib/profile'
 
 type Params = { params: Promise<{ username: string }> }
@@ -22,7 +23,7 @@ export default async function ProfilePage({ params }: Params) {
     return (
       <main className="shell showcase">
         <header className="page-heading"><h1>Couldn’t load the calendar.</h1><p>GitHub didn’t return a usable contribution calendar for this profile.</p></header>
-        <div className="embed-actions"><Link href="/" className="button secondary">Back to home</Link></div>
+        <div className="embed-actions"><RetryProfile /><Link href="/" className="button secondary">Back to home</Link></div>
       </main>
     )
   }
@@ -59,3 +60,4 @@ export default async function ProfilePage({ params }: Params) {
     </main>
   )
 }
+
