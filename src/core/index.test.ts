@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest'
-import { buildSong, calendarSteps, calendarWeeks } from './index'
+import { arrangements, buildSong, calendarSteps, genres, stepSeconds, type Arrangement, type GenreProfile } from './index'
 import { activityLevels } from './normalize'
-import { chooseProgression, chordForDegree, scales } from './theory'
+import { pitchClass, pulseStep, scales, voiceChord } from './theory'
+import { planSections } from './sections'
 
 function calendar(countAt: (step: number) => number) {
   return Array.from({ length: calendarSteps }, (_, step) => ({
@@ -10,147 +11,113 @@ function calendar(countAt: (step: number) => number) {
   }))
 }
 
-it('uses curved nonzero midranks and keeps zeros separate', () => {
+const fixtures = {
+  sparse: calendar(step => step % 20 === 0 ? 1 + step % 3 : 0),
+  dense: calendar(step => 20 + (83 * step) % 281),
+  bursty: calendar(step => step % 55 < 6 ? 500 * (step % 6 + 1) : 0),
+}
+
+it('uses curved nonzero midranks', () => {
   expect(activityLevels([0, 1, 2, 2, 3])).toEqual([0, 0, Math.pow(0.5, 0.7), Math.pow(0.5, 0.7), 1])
   expect(activityLevels([0, 300])).toEqual([0, Math.pow(0.5, 0.7)])
 })
 
-it('is deterministic across username casing and day order', () => {
-  const days = calendar(step => step % 5)
-  const first = buildSong('Octocat', days)
-  const second = buildSong('octocat', days.reverse())
+it('keeps arrangement choices stable across date order, username casing and count scale', () => {
+  const first = buildSong('Octocat', fixtures.dense)
+  const second = buildSong('octocat', [...fixtures.dense].reverse().map(day => ({ ...day, count: day.count * 100 })))
   expect(first.root).toBe(second.root)
   expect(first.notes).toEqual(second.notes)
+  expect(first.automation).toEqual(second.automation)
+  const differentUsers = Array.from({ length: 20 }, (_, index) => buildSong('listener-' + index, fixtures.sparse))
+  expect(new Set(differentUsers.map(song => song.root)).size).toBeGreaterThan(3)
+  expect(new Set(differentUsers.map(song => song.leadVariant)).size).toBe(2)
+  expect(new Set(differentUsers.map(song => song.progressionVariant)).size).toBe(3)
+  expect(new Set(differentUsers.map(song => song.rhythmVariant)).size).toBe(2)
 })
 
-it('uses ranks even when the raw count range changes', () => {
-  const sparse = calendar(step => step % 4)
-  const scaled = sparse.map(day => ({ ...day, count: day.count * 100 }))
-  expect(buildSong('rank', sparse)).toEqual(buildSong('rank', scaled))
-})
-
-it('plays one accompaniment bar for an empty calendar', () => {
-  const song = buildSong('empty', calendar(() => 0))
-  expect(song.bpm).toBe(80)
-  expect(song.notes.filter(note => note.voice === 'melody' || note.voice === 'hat')).toHaveLength(0)
-  for (const voice of ['pad', 'bass', 'kick']) {
-    expect(song.notes.filter(note => note.voice === voice).map(note => note.step))
-      .toEqual([0])
-  }
+it('keeps a single accompaniment bar if the calendar is empty', () => {
+  const song = buildSong('empty', [])
   expect(song.steps).toBe(8)
+  expect(song.bpm).toBe(70)
+  expect(song.notes.some(note => note.voice === 'pad')).toBe(true)
+  expect(song.notes.some(note => note.voice === 'melody')).toBe(false)
 })
 
-it('chooses different progressions for rising and falling activity', () => {
-  for (const scale of ['major', 'minor'] as const) {
-    const rising = chooseProgression(scale, 'standard', [0.05, 0.3, 0.5, 0.9], 0.5)
-    const falling = chooseProgression(scale, 'standard', [0.9, 0.5, 0.3, 0.05], 0.5)
-    expect(rising).not.toEqual(falling)
-    expect(chooseProgression(scale, 'standard', [0.05, 0.3, 0.5, 0.9], 0.5, rising)).not.toEqual(rising)
-  }
-})
-it.each(['major', 'minor', 'pentatonic'] as const)('keeps dense %s melody in scale and within a fifth', scale => {
-  const song = buildSong('dense', calendar(step => 20 + (83 * step) % 281), { scale })
-  const melody = song.notes.filter(note => note.voice === 'melody')
-  expect(song.bpm).toBe(120)
-  expect(melody).toHaveLength(calendarSteps)
-  expect(new Set(melody.map(note => note.step)).size).toBe(calendarSteps)
-  for (const [index, note] of melody.entries()) {
-    expect(note.step % 8).toBeLessThan(7)
-    expect(scales[scale]).toContain((note.midi - song.root + 12) % 12)
-    expect(note.harmony).toEqual([note.midi + 12])
-    expect(note.velocity).toBeGreaterThanOrEqual(0.3)
-    expect(note.velocity).toBeLessThanOrEqual(0.9)
-    expect(Math.abs(note.jitterSeconds)).toBeLessThanOrEqual(0.01)
-    if (index > 0) expect(Math.abs(note.midi - melody[index - 1].midi)).toBeLessThanOrEqual(7)
-  }
-})
-
-it('changes the groove while preserving the calendar, key and tempo', () => {
-  const days = calendar(() => 20)
-  const lofi = buildSong('presets', days)
-  const ambient = buildSong('presets', days, { arrangement: 'ambient' })
-  const pulse = buildSong('presets', days, { arrangement: 'pulse' })
-  for (const song of [ambient, pulse]) {
-    expect(song.key).toBe(lofi.key)
-    expect(song.bpm).toBe(lofi.bpm)
-    expect(song.notes.filter(note => note.voice === 'pad')).toEqual(lofi.notes.filter(note => note.voice === 'pad'))
-    expect(song.notes.filter(note => note.voice === 'melody').map(note => note.step))
-      .toEqual(lofi.notes.filter(note => note.voice === 'melody').map(note => note.step))
-  }
-  expect(ambient.notes.some(note => note.voice === 'kick' || note.voice === 'hat')).toBe(false)
-  expect(pulse.notes.filter(note => note.voice === 'bass')).toHaveLength(calendarWeeks * 2)
-})
-
-
-it('skips extra empty weeks and keeps the progression in playback order', () => {
+it('skips extra empty weeks without putting melody on inactive dates', () => {
   const song = buildSong('gaps', calendar(step => [0, 35, 43].includes(step) ? 1 : 0))
   expect(song.weeks).toEqual([0, 1, 5, 6, 7])
-  expect(song.steps).toBe(40)
   expect(song.notes.filter(note => note.voice === 'melody').map(note => note.step)).toEqual([0, 16, 25])
-  expect(song.notes.filter(note => note.voice === 'bass').map(note => note.step)).toEqual([0, 8, 16, 24, 32])
-  for (const note of song.notes.filter(note => note.voice === 'bass')) {
-    expect(scales[song.scale]).toContain((note.midi - song.root + 36) % 12)
+})
+
+it.each(Object.keys(arrangements) as Arrangement[])('keeps %s within the tempo and register limits for all activity patterns', arrangement => {
+  const profile: GenreProfile = genres[arrangement]
+  const registers = {
+    bass: profile.registers.bass, sub: profile.registers.bass, pad: profile.registers.chords,
+    melody: profile.registers.lead, arp: profile.registers.arp,
+  } as const
+  for (const days of Object.values(fixtures)) {
+    const song = buildSong('registers', days, { arrangement })
+    expect(profile.modes).toContain(song.scale)
+    expect(song.bpm).toBeGreaterThanOrEqual(profile.bpmRange[0])
+    expect(song.bpm).toBeLessThanOrEqual(profile.bpmRange[1])
+    expect(song.automation.length * 8).toBe(song.steps)
+    const melody = song.notes.filter(note => note.voice === 'melody')
+    expect(melody.length).toBeGreaterThan(0)
+    expect(new Set(melody.map(note => note.step)).size).toBe(melody.length)
+    for (const [index, note] of melody.entries()) {
+      const section = song.automation[Math.floor(note.step / 8)].section
+      const root = song.root + (section === 'outro' ? profile.finaleTranspose ?? 0 : 0)
+      expect(scales[song.scale]).toContain(pitchClass(note.midi - root))
+      if (index) expect(Math.abs(note.midi - melody[index - 1].midi)).toBeLessThanOrEqual(7)
+    }
+    for (const note of song.notes) {
+      if (!(note.voice in registers)) continue
+      const [low, high] = registers[note.voice as keyof typeof registers]!
+      for (const midi of [note.midi, ...(note.harmony ?? [])]) {
+        expect(midi).toBeGreaterThanOrEqual(low)
+        expect(midi).toBeLessThanOrEqual(high)
+      }
+    }
   }
 })
 
-it('shapes distinct melodies from the same counts in a different order', () => {
-  const rising = buildSong('contour', calendar(step => 1 + step % 7))
-  const falling = buildSong('contour', calendar(step => 7 - step % 7))
-  const melody = (song: ReturnType<typeof buildSong>) => song.notes.filter(note => note.voice === 'melody')
-  expect(rising.key).toBe(falling.key)
-  expect(rising.bpm).toBe(falling.bpm)
-  expect(melody(rising).map(note => note.step)).toEqual(melody(falling).map(note => note.step))
-  expect(melody(rising).slice(0, 7).map(note => note.midi)).not.toEqual(melody(falling).slice(0, 7).map(note => note.midi))
+it('places peaks and breakdowns at positions in the activity curve', () => {
+  const weeks = Array.from({ length: 14 }, (_, index) => index)
+  const quietMiddle = [0, 0, 0.5, 0.9, 1, 0.9, 0.1, 0, 0, 0.1, 0.8, 0.9, 0.5, 0]
+  const sections = planSections(quietMiddle, weeks, genres.lofi)
+  expect(sections[0]).toBe('intro')
+  expect(sections[2]).toBe('build')
+  expect(sections[4]).toBe('main')
+  expect(sections[7]).toBe('breakdown')
+  expect(sections[13]).toBe('outro')
 })
 
-it('develops an eight-bar phrase even with steady contributions', () => {
-  const song = buildSong('steady', calendar(() => 5))
-  const melody = song.notes.filter(note => note.voice === 'melody')
-  expect(melody.slice(0, 28).map(note => note.midi)).not.toEqual(melody.slice(28, 56).map(note => note.midi))
+it('keeps a complete bar when applying swing and compound subdivisions', () => {
+  expect(stepSeconds(1, 90, genres.lofi.feel)).toBeCloseTo(5 / 12)
+  expect(stepSeconds(pulseStep(1, genres.rai.feel), 90, genres.rai.feel)).toBeCloseTo(2 / 9)
+  expect(stepSeconds(8, 90, genres.rai.feel)).toBeCloseTo(8 / 3)
 })
 
-
-it('changes the actual bass progression as weekly activity rises or falls', () => {
-  const rising = buildSong('harmony', calendar(step => 2 + Math.floor(step / 7) % 4))
-  const falling = buildSong('harmony', calendar(step => 5 - Math.floor(step / 7) % 4))
-  const roots = (song: typeof rising) => song.notes.filter(note => note.voice === 'bass' && note.step % 8 === 0).map(note => note.midi)
-  expect(rising.weeks).toEqual(falling.weeks)
-  expect(roots(rising).slice(0, 4)).not.toEqual(roots(falling).slice(0, 4))
-  expect(roots(rising).slice(0, 4)).not.toEqual(roots(rising).slice(4, 8))
+it('uses seventh chords for Lo-fi and perfect fifths for Metal riffs', () => {
+  expect(voiceChord(60, 'dorian', 0, genres.lofi.registers.chords, 'seventh')).toEqual([48, 51, 55, 58])
+  expect(voiceChord(64, 'minor', 0, genres.metal.registers.chords, 'power')).toEqual([28, 35])
+  const song = buildSong('metal', fixtures.dense, { arrangement: 'metal' })
+  expect(song.notes.some(note => note.voice === 'pad' && note.step % 1 === 0.5)).toBe(true)
+  expect(song.notes.some(note => note.voice === 'melody' && note.articulation === 'muted')).toBe(true)
 })
 
-it('introduces a second chord on a strong late-week surge', () => {
-  const days = calendar(step => step % 7 < 4 ? 1 : 25)
-  const song = buildSong('surge', days)
-  const lifts = song.notes.filter(note => note.voice === 'bass' && note.step % 8 === 4)
-  expect(lifts.length).toBeGreaterThan(0)
-  for (const lift of lifts) {
-    const first = song.notes.find(note => note.voice === 'bass' && note.step === lift.step - 4)
-    expect(lift.midi).not.toBe(first?.midi)
-  }
+it('uses octave bass on Eurobeat, 32nd-note rolls in Trap, and no hard drums in Ambient', () => {
+  const eurobeat = buildSong('fills', fixtures.dense, { arrangement: 'eurobeat' })
+  const bass = eurobeat.notes.filter(note => note.voice === 'bass' && note.step < 8)
+  expect(bass).toHaveLength(16)
+  expect(bass[1].midi - bass[0].midi).toBe(12)
+  const trap = buildSong('fills', fixtures.dense, { arrangement: 'trap' })
+  expect(trap.notes.some(note => note.voice === 'hat' && note.step % 1 === 0.25)).toBe(true)
+  const ambient = buildSong('fills', fixtures.dense, { arrangement: 'ambient' })
+  expect(ambient.notes.some(note => ['kick', 'snare', 'hat'].includes(note.voice))).toBe(false)
 })
 
-it('gives Chaâbi and Metal different rhythms without changing calendar timing', () => {
-  const days = calendar(() => 20)
-  const chaabi = buildSong('genres', days, { arrangement: 'chaabi' })
-  const metal = buildSong('genres', days, { arrangement: 'metal' })
-  expect(chaabi.weeks).toEqual(metal.weeks)
-  expect(chaabi.bpm).toBe(metal.bpm)
-  expect(chaabi.notes.some(note => note.voice === 'kick' && note.step === 3 && note.midi === 48)).toBe(true)
-  expect(metal.notes.filter(note => note.voice === 'snare').slice(0, 2).map(note => note.step)).toEqual([2, 6])
-  expect(metal.notes.filter(note => note.voice === 'pad').length).toBeGreaterThan(chaabi.notes.filter(note => note.voice === 'pad').length)
-  expect(chordForDegree(60, 'minor', 5)).toEqual([68, 72, 75])
-})
-
-it('voices the same commit dates as picked Chaâbi and muted or ringing Metal phrases', () => {
-  const days = calendar(day => 1 + day % 7)
-  const notes = (arrangement: 'chaabi' | 'metal') =>
-    buildSong('genre articulation', days, { arrangement }).notes.filter(note => note.voice === 'melody')
-  const chaabi = notes('chaabi')
-  const metal = notes('metal')
-  expect(chaabi.map(note => note.step)).toEqual(metal.map(note => note.step))
-  expect(chaabi.map(note => note.midi)).not.toEqual(metal.map(note => note.midi))
-  expect(metal.some(note => note.articulation === 'muted' && note.durationSteps < 0.45)).toBe(true)
-  expect(metal.some(note => note.articulation === 'ringing' && note.durationSteps > 0.65)).toBe(true)
-  expect(metal.filter(note => note.articulation === 'muted').every(note => note.harmony === undefined)).toBe(true)
+it('keeps restricted genre modes while accepting compatible scale overrides', () => {
+  expect(buildSong('modes', fixtures.dense, { arrangement: 'rai', scale: 'major' }).scale).toBe('phrygianDominant')
+  expect(buildSong('modes', fixtures.dense, { arrangement: 'ambient', scale: 'pentatonic' }).scale).toBe('pentatonic')
 })

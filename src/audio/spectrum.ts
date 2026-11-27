@@ -1,7 +1,7 @@
 import { FFT, getContext } from 'tone'
 
-const lowHz = 55
-const highHz = 8000
+const lowHz = 25
+const highHz = 12000
 const barCount = 64
 const fftSize = 2048
 
@@ -52,6 +52,3 @@ export function createSpectrum(canvas: HTMLCanvasElement) {
     },
   }
 }
-
-
-

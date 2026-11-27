@@ -1,29 +1,33 @@
 import { activityLevels } from './normalize'
-import { chooseProgression, chordForDegree, hashUsername, melodyPitch, seededRandom, weekContour, type Scale } from './theory'
+import { genres, type Arrangement, type Feel, type GenreProfile, type SectionKind } from './genres'
+import { sectionSettings, planSections } from './sections'
+import { chordRoot, hashUsername, leadPitch, modeNames, pitchClass, pitchesIn, pulseStep, seededRandom, stepSeconds, voiceChord, type Scale } from './theory'
+
+export { arrangements, genres } from './genres'
+export type { Arrangement, GenreProfile } from './genres'
+export { stepSeconds } from './theory'
 
 export interface ContributionDay { date: string; count: number }
-export const arrangements = { lofi: 'Lo-fi', ambient: 'Ambient', pulse: 'Pulse', chaabi: 'Chaâbi', metal: 'Metal' } as const
-export type Arrangement = keyof typeof arrangements
 export interface Options { root?: number; scale?: Scale; percussion?: boolean; arrangement?: Arrangement }
-
-const arrangementPatterns = {
-  lofi: { bassSteps: [0], bassDuration: 6.5, gate: 1, hats: [1, 3, 5], percussion: true },
-  ambient: { bassSteps: [0], bassDuration: 7.75, gate: 1.12, hats: [3, 5], percussion: false },
-  pulse: { bassSteps: [0, 4], bassDuration: 2.4, gate: 0.66, hats: [1, 2, 3, 5, 6], percussion: true },
-  chaabi: { bassSteps: [0, 3], bassDuration: 2.4, gate: 0.6, hats: [1, 3, 4, 6, 7], percussion: true },
-  metal: { bassSteps: [0, 4], bassDuration: 2.8, gate: 0.56, hats: [1, 3, 5, 7], percussion: true },
-}
 export type Articulation = 'muted' | 'ringing'
-
+export type Voice = 'pad' | 'bass' | 'melody' | 'kick' | 'hat' | 'snare' | 'arp' | 'sub' | 'timpani' | 'texture'
 export interface NoteEvent {
   step: number
   midi: number
   durationSteps: number
   velocity: number
-  voice: 'pad' | 'bass' | 'melody' | 'kick' | 'hat' | 'snare'
+  voice: Voice
   harmony?: number[]
   articulation?: Articulation
+  bend?: number
+  open?: boolean
   jitterSeconds: number
+}
+export interface Automation {
+  step: number
+  section: SectionKind
+  cutoff: number
+  wet: number
 }
 
 export const calendarWeeks = 53
@@ -54,133 +58,178 @@ export function playbackWeeks(counts: readonly number[]): number[] {
 }
 
 export function songMetadata(username: string, days: readonly ContributionDay[], options: Options = {}) {
-  const scale = options.scale ?? 'minor'
-  const root = options.root ?? 60 + hashUsername(username) % 12
-  const active = days.filter(day => day.count > 0).length
-  const bpm = Math.min(120, 80 + Math.round(40 * active / Math.max(1, days.length)))
-  const key = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'][((root % 12) + 12) % 12] + ' ' + scale
+  const arrangement = options.arrangement ?? 'lofi'
+  const profile: GenreProfile = genres[arrangement]
+  const seed = hashUsername(username)
+  const pick = seededRandom(seed ^ 0x045d9f3b)
+  const scale = options.scale ?? profile.modes[Math.floor(pick() * profile.modes.length)]
+  const roots = profile.rootClasses ?? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+  const root = options.root ?? 60 + roots[seed % roots.length]
+  const activity = days.filter(day => day.count > 0).length / Math.max(1, days.length)
+  const [min, max] = profile.bpmRange
+  const bpm = Math.round(min + (max - min) * Math.pow(activity, profile.tempoCurve))
+  const key = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'][pitchClass(root)] + ' ' + modeNames[scale]
   return { root, scale, key, bpm, title: username + ' in ' + key + ', ' + bpm + ' bpm' }
 }
 
+function bassHits(pattern: GenreProfile['bassPattern'], intensity: number, variant: number) {
+  if (pattern === 'octaves') return Array.from({ length: 16 }, (_, index) => index / 2)
+  if (pattern === 'eighth') return intensity < 0.36 ? [0, 2, 4, 6] : [0, 1, 2, 3, 4, 5, 6, 7]
+  if (pattern === 'quarter') return intensity < 0.4 ? [0, 4] : [0, 2, 4, 6]
+  if (pattern === '808') return intensity > 0.6 ? [0, 3, 5.5, 7] : [0, 4]
+  if (pattern === 'broken') return intensity > 0.5 ? [0, variant ? 2.5 : 3, 4, 6.5] : [0, 4]
+  return [0]
+}
+
 export function buildSong(username: string, days: readonly ContributionDay[], options: Options = {}) {
-  const meta = songMetadata(username, days, options)
   const arrangement = options.arrangement ?? 'lofi'
-  const pattern = arrangementPatterns[arrangement]
-  const withPercussion = options.percussion ?? pattern.percussion
+  const profile: GenreProfile = genres[arrangement]
+  const requested = options.scale
+  const allowed = requested && (profile.modes.includes(requested) || profile.optionalModes?.includes(requested))
+  const meta = songMetadata(username, days, { ...options, scale: allowed ? requested : undefined })
   const counts = calendarCounts(days)
   const levels = activityLevels(counts)
-  const totals = Array.from({ length: calendarWeeks }, (_, week) =>
-    counts.slice(week * 7, week * 7 + 7).reduce((sum, count) => sum + count, 0))
-  const weeklyLevels = activityLevels(totals)
-  const seed = hashUsername(username)
-  const phrasing = seededRandom(seed)
-  const percussion = seededRandom(seed ^ 0x85ebca6b)
-  const harmony = seededRandom(seed ^ 0x27d4eb2d)
-  const style = arrangement === 'metal' || arrangement === 'chaabi' ? arrangement : 'standard'
-  const voices = ['pad', 'bass', 'kick', 'hat', 'melody', 'snare']
-  const notes: NoteEvent[] = []
-  let previous: number | undefined
-
-  function add(voice: NoteEvent['voice'], step: number, midi: number, durationSteps: number, velocity: number, harmony?: number[], articulation?: Articulation) {
-    const random = seededRandom(seed ^ Math.imul(step * voices.length + voices.indexOf(voice) + 1, 0x9e3779b1))
-    const jitterSeconds = (random() - 0.5) * 0.02
-    const humanVelocity = velocity * (0.95 + random() * 0.10)
-    notes.push({
-      voice, step, midi, durationSteps, harmony, articulation, jitterSeconds,
-      velocity: voice === 'melody' ? Math.max(0.3, Math.min(0.9, humanVelocity)) : humanVelocity,
-    })
-  }
-
   const weeks = playbackWeeks(counts)
-  let progression: readonly number[] | undefined
+  const presence = Array.from({ length: calendarWeeks }, (_, week) => {
+    const start = week * 7
+    return counts.slice(start, start + 7).reduce((sum, count, day) =>
+      sum + (count > 0 ? 0.65 + 0.35 * levels[start + day] : 0), 0) / 7
+  })
+  const sections = planSections(presence, weeks, profile)
+  const seed = hashUsername(username)
+  const pick = seededRandom(seed ^ hashUsername(arrangement))
+  const baseProgression = Math.floor(pick() * profile.progressions.length)
+  const rhythmVariant = Math.floor(pick() * 2)
+  const leadVariant = Math.floor(pick() * profile.instruments.lead.length)
+  const notes: NoteEvent[] = []
+  const automation: Automation[] = []
+  let previous: number | undefined
+  let progression = profile.progressions[baseProgression]
+  const add = (voice: Voice, step: number, midi: number, durationSteps: number, velocity: number, extra: Partial<Pick<NoteEvent, 'harmony' | 'open' | 'articulation' | 'bend'>> = {}) => {
+    notes.push({ voice, step, midi, durationSteps, velocity: Math.min(0.9, velocity * (0.95 + pick() * 0.1)), jitterSeconds: (pick() - 0.5) * 0.012, ...extra })
+  }
+
   for (const [bar, week] of weeks.entries()) {
-    const phraseStart = bar - bar % 4
-    if (!progression || bar === phraseStart) {
-      const phraseActivity = weeks.slice(bar, bar + 4).map(column => weeklyLevels[column])
-      progression = chooseProgression(meta.scale, style, phraseActivity, harmony(), progression)
-    }
     const start = bar * 8
-    const weekStart = week * 7
-    const dayLevels = levels.slice(weekStart, weekStart + 7)
-    const dayCounts = counts.slice(weekStart, weekStart + 7)
-    const contour = weekContour(dayLevels, bar, phrasing())
-    const finalDay = dayCounts.map(count => count > 0).lastIndexOf(true)
-    const weekly = weeklyLevels[week]
-    const activeDays = dayCounts.filter(count => count > 0).length
-    const double = activeDays >= 6
-    const degree = progression[bar % 4]
-    const chord = chordForDegree(meta.root, meta.scale, degree)
-    const lateSurge = dayLevels.slice(4).some(level => level >= 0.8)
-      && dayLevels.slice(4).reduce((sum, level) => sum + level, 0) -
-        dayLevels.slice(0, 3).reduce((sum, level) => sum + level, 0) >= 0.75
-    const nextDegree = progression[(bar + 1) % 4]
-    const lift = lateSurge && nextDegree !== degree
-    const secondChord = lift ? chordForDegree(meta.root, meta.scale, nextDegree) : chord
-
-    function playChord(notes: number[], beat: number, duration: number) {
-      const root = 36 + notes[0] % 12
-      const pad = style === 'metal'
-        ? [root, root + notes[2] - notes[0], root + 12]
-        : notes.map(note => 48 + note % 12).sort((a, b) => a - b)
-      if (weekly >= 0.7 && style !== 'metal') pad[2] += 12
-      add('pad', start + beat, pad[0], duration, 0.27 + 0.10 * weekly, pad.slice(1))
+    const section = sections[bar]
+    const settings = sectionSettings[section]
+    const activity = presence[week]
+    const intensity = (activity * 0.7 + settings.density * 0.3)
+    const sectionChanged = bar > 0 && section !== sections[bar - 1]
+    if (bar % 4 === 0 || sectionChanged) {
+      const accent = section === 'main' ? 1 : section === 'breakdown' ? 2 : 0
+      const rising = (presence[weeks[bar + 2]] ?? activity) - activity > 0.22 ? 1 : 0
+      progression = profile.progressions[(baseProgression + accent + rising + Math.floor(bar / 4)) % profile.progressions.length]
     }
 
-    if (style === 'metal') {
-      for (const beat of activeDays >= 4 ? [0, 1, 2, 3, 4, 6, 7] : [0, 2, 4, 6]) {
-        playChord(beat < 4 ? chord : secondChord, beat, beat % 2 === 0 ? 0.72 : 0.38)
+    const transpose = section === 'outro' ? profile.finaleTranspose ?? 0 : 0
+    const root = meta.root + transpose
+    const degree = progression[bar % progression.length]
+    const harmonicRoot = chordRoot(root, meta.scale, degree)
+    const chord = voiceChord(root, meta.scale, degree, profile.registers.chords, profile.voicing)
+    const bass = profile.registers.bass[0] + pitchClass(harmonicRoot - profile.registers.bass[0])
+    automation.push({
+      step: start, section, cutoff: Math.min(1, settings.cutoff + activity * 0.17),
+      wet: Math.max(0, Math.min(0.68, profile.mix.reverb + settings.wet)),
+    })
+
+    if (profile.harmonyPattern === 'chugs') {
+      const beats = intensity >= 0.55 ? Array.from({ length: 16 }, (_, index) => index / 2) : [0, 1, 2, 3.5, 4, 5, 6, 7.5]
+      for (const beat of beats) {
+        add('pad', start + beat, chord[0], beat % 2 === 0 ? 0.48 : 0.28, 0.32 + 0.17 * intensity, { harmony: chord.slice(1) })
       }
-    } else {
-      playChord(chord, 0, lift ? 4 : 8)
-      if (lift) playChord(secondChord, 4, 4)
-    }
-    const bassSteps = lift ? [...new Set([...pattern.bassSteps, 4])] : pattern.bassSteps
-    for (const beat of bassSteps) {
-      const root = 36 + (beat < 4 ? chord : secondChord)[0] % 12
-      const duration = lift && beat < 4 ? Math.min(pattern.bassDuration, 4 - beat) : pattern.bassDuration
-      add('bass', start + beat, root, duration, (0.27 + 0.34 * weekly) * (beat === 0 ? 1 : 0.8))
+    } else if (profile.harmonyPattern !== 'sparse' || sectionChanged || bar % 2 === 0) {
+      add('pad', start, chord[0], profile.harmonyPattern === 'sparse' ? 5.6 : 7.75, 0.27 + 0.13 * intensity, { harmony: chord.slice(1) })
     }
 
-    if (withPercussion) {
-      add('kick', start, style === 'chaabi' ? 43 : 36, 0.3, 0.24)
-      if (style === 'chaabi') add('kick', start + 3, 48, 0.16, 0.18)
-      if (style === 'metal') {
-        add('kick', start + 4, 36, 0.24, 0.24)
-        add('snare', start + 2, 0, 0.2, 0.21)
-        add('snare', start + 6, 0, 0.2, 0.21)
+    const hits = bassHits(profile.bassPattern, intensity, rhythmVariant)
+    for (const [index, beat] of hits.entries()) {
+      const next = hits[index + 1] ?? 8
+      const duration = (next - beat) * (profile.bassPattern === '808' ? 0.99 : hits.length === 1 ? 0.97 : 0.82)
+      const octave = profile.bassPattern === 'octaves' && index % 2 === 1 && bass + 12 <= profile.registers.bass[1] ? 12 : 0
+      add('bass', start + beat, bass + octave, duration, 0.38 + 0.22 * intensity, { bend: profile.bassPattern === '808' && index > 0 ? -24 : undefined })
+      if (profile.instruments.sub) add('sub', start + beat, bass, duration, 0.38 + 0.18 * intensity)
+    }
+
+    if (options.percussion !== false) {
+      const drums = profile.drums
+      const kickPulses = intensity >= 0.6 ? [...drums.kick, ...(drums.busyKick ?? [])] : drums.kick
+      for (const pulse of new Set(kickPulses)) {
+        if (section === 'breakdown' && pulse !== 0 && pulse % 4 !== 0) continue
+        add('kick', start + pulseStep(pulse, profile.feel), drums.timbre === 'darbouka' ? pulse % 4 ? 47 : 40 : 34,
+          0.24, 0.32 + 0.22 * intensity)
+      }
+      for (const pulse of drums.snare) {
+        if (section !== 'intro' || pulse < profile.feel.pulses / 2) {
+          add('snare', start + pulseStep(pulse, profile.feel), 0, 0.17, 0.4 + 0.19 * intensity)
+        }
+      }
+      const rolls = drums.rolls && intensity >= 0.61
+      if (section !== 'breakdown') {
+        for (const [index, pulse] of drums.hat.entries()) {
+          if (rolls && pulseStep(pulse, profile.feel) === 7) continue
+          if (index % 2 !== rhythmVariant && intensity < 0.33 && !drums.openHat) continue
+          add('hat', start + pulseStep(pulse, profile.feel), 0, drums.openHat ? 0.53 : 0.17, 0.24 + 0.2 * intensity, { open: drums.openHat })
+        }
+      }
+      if (rolls) {
+        for (const beat of [7, 7.25, 7.5, 7.75]) add('hat', start + beat, 0, 0.065, 0.26 + (beat - 7) * 0.5)
+      }
+      if (sectionChanged) {
+        if (drums.timbre === 'orchestral') add('timpani', start, bass, 1.4, 0.55)
+        else if (drums.snare.length && (section === 'main' || section === 'outro')) {
+          for (const beat of [7.25, 7.5, 7.75]) add('snare', start - 8 + beat, 0, 0.085, 0.32 + (beat - 7) * 0.32)
+        }
       }
     }
-    for (let day = 0; day < 8; day++) {
-      const step = start + day
-      const hatChance = percussion()
-      if (withPercussion && pattern.hats.includes(day) && hatChance < weekly) add('hat', step, 0, 0.12, 0.12)
-      const variation = phrasing()
-      if (day === 7 || dayCounts[day] <= 0) continue
-      const level = dayLevels[day]
-      const cadence = bar % 4 === 3 && day === finalDay
-      const accent = level >= 0.8 && level - (dayLevels[day - 1] ?? 0) >= 0.25
-      const ringing = cadence || accent || (day % 4 === 2 && level >= 0.75)
-      const articulation = style === 'metal' ? (ringing ? 'ringing' : 'muted') : undefined
-      const chordWeight = cadence ? 7 : style === 'metal' ? 6 : (day % 2 === 0 ? 3 : 1) + variation
-      const phraseShape = contour[day] + (bar % 8 >= 4 ? 2 : -1) + (cadence ? -3 : 0)
-      const pitchShape = style === 'metal'
-        ? 0.35 * phraseShape - 8 - 8 * level + (ringing ? 5 : 0)
-        : phraseShape + (style === 'chaabi' ? [2, 4, 1, 5, 2, 4, 1][day] : 0)
-      const midi = melodyPitch(
-        meta.root, meta.scale, day < 4 ? chord : secondChord, level, chordWeight, previous, pitchShape, style === 'metal' ? 0.25 : 2,
-      )
-      const sustain = dayCounts[day + 1] ? 0 : cadence ? 0.64 : 0.30
-      const gate = style === 'metal'
-        ? ringing ? 0.65 + 0.42 * level : 0.22 + 0.23 * level
-        : (0.28 + 0.5 * level + sustain) * pattern.gate * (style === 'chaabi' && ringing ? 1.35 : 1)
-      const duration = Math.min(day === 6 ? 1.6 : 1.3, gate)
-      const velocity = 0.3 + 0.48 * level + (double ? 0.06 : 0) + (accent ? 0.06 : 0)
-      const octave = double && (style !== 'metal' || ringing) ? [midi + 12] : undefined
-      add('melody', step, midi, duration, velocity, octave, articulation)
+    if (profile.texture && pick() < 0.7) add('texture', start + 1.25 + pick() * 5, 0, 0.045, 0.18)
+
+    const bounds = profile.registers.lead
+    const candidates = pitchesIn(bounds, root, meta.scale)
+    const instrument = profile.instruments.lead[leadVariant]
+    const dayStart = week * 7
+    let played = false
+    for (let day = 0; day < 7; day++) {
+      const index = dayStart + day
+      if (counts[index] <= 0) continue
+      const level = levels[index]
+      const accent = level > 0.83
+      if (played && !accent && pick() > profile.leadDensity * (0.72 + 0.28 * intensity)) continue
+      const middle = (bounds[0] + bounds[1]) / 2
+      const answer = arrangement === 'chaabi' || arrangement === 'rai' ? (bar % 2 ? -2 : 2) : (bar % 2 ? -1 : 1)
+      const rank = bar % 2 ? 1 - level : level
+      const midi = leadPitch(candidates, chord, rank, middle + answer, day % 2 === 0 || day === 6, previous)
+      if (midi === undefined) continue
+      const muted = arrangement === 'metal' && !accent && day % 4 !== 2
+      const gate = muted ? 0.3 : profile.leadGate * (0.66 + 0.34 * level)
+      const bend = instrument.bend && day % 2 === rhythmVariant ? -instrument.bend : undefined
+      add('melody', start + day, midi, gate, Math.max(0.32, 0.33 + level * 0.42 + (accent ? 0.07 : 0)), {
+        articulation: arrangement === 'metal' ? muted ? 'muted' : 'ringing' : undefined,
+        bend,
+      })
       previous = midi
+      played = true
+    }
+
+    if (profile.registers.arp && profile.instruments.arp && (section === 'main' || section === 'build')) {
+      const tones = pitchesIn(profile.registers.arp, root, meta.scale).filter(pitch =>
+        chord.some(note => pitchClass(note) === pitchClass(pitch)))
+      const notesPerBar = arrangement === 'ambient' ? 2 : intensity > 0.58 || arrangement === 'eurobeat' ? 16 : 8
+      for (let index = 0; index < notesPerBar && tones.length; index++) {
+        const beat = index * 8 / notesPerBar
+        add('arp', start + beat, tones[(index + rhythmVariant) % tones.length], Math.min(2, 5 / notesPerBar), 0.24 + 0.2 * intensity)
+      }
     }
   }
-  return { ...meta, arrangement, weeks, steps: weeks.length * 8, notes }
+
+  const melody = notes.filter(note => note.voice === 'melody')
+  const average = melody.reduce((sum, note) => sum + note.midi, 0) / Math.max(1, melody.length)
+  if (average > profile.registers.lead[1]) {
+    for (const note of melody) note.midi -= 12
+  }
+  const feel: Feel = profile.feel
+  notes.sort((a, b) => (stepSeconds(a.step, meta.bpm, feel) + a.jitterSeconds) - (stepSeconds(b.step, meta.bpm, feel) + b.jitterSeconds))
+  return { ...meta, arrangement, weeks, steps: weeks.length * 8, notes, feel, automation, leadVariant, rhythmVariant, progressionVariant: baseProgression }
 }
 
 export function mapContributionsToNotes(days: ContributionDay[], options: Options & { username?: string } = {}): NoteEvent[] {

@@ -1,15 +1,23 @@
+import type { Feel, Mode, Register } from './genres/types'
+
 export const scales = {
   major: [0, 2, 4, 5, 7, 9, 11],
   minor: [0, 2, 3, 5, 7, 8, 10],
   pentatonic: [0, 2, 4, 7, 9],
+  dorian: [0, 2, 3, 5, 7, 9, 10],
+  harmonicMinor: [0, 2, 3, 5, 7, 8, 11],
+  phrygianDominant: [0, 1, 4, 5, 7, 8, 10],
+} satisfies Record<Mode, number[]>
+export type Scale = Mode
+
+export const modeNames: Record<Mode, string> = {
+  major: 'major', minor: 'minor', pentatonic: 'pentatonic', dorian: 'Dorian',
+  harmonicMinor: 'harmonic minor', phrygianDominant: 'Phrygian dominant',
 }
-export type Scale = keyof typeof scales
 
 export function hashUsername(username: string): number {
   let hash = 2166136261
-  for (const char of username.trim().toLowerCase()) {
-    hash = Math.imul(hash ^ char.charCodeAt(0), 16777619)
-  }
+  for (const char of username.trim().toLowerCase()) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619)
   return hash >>> 0
 }
 
@@ -21,80 +29,52 @@ export function seededRandom(seed: number): () => number {
   }
 }
 
-type HarmonicStyle = 'standard' | 'chaabi' | 'metal'
+export const pitchClass = (midi: number) => ((midi % 12) + 12) % 12
+export const midiHz = (midi: number) => 440 * Math.pow(2, (midi - 69) / 12)
 
-const progressions = {
-  major: {
-    quiet: [[0, 3, 0, 4], [0, 5, 3, 0], [5, 3, 0, 4]],
-    rising: [[0, 1, 3, 4], [0, 3, 5, 4], [0, 5, 1, 4]],
-    falling: [[0, 4, 5, 3], [5, 4, 3, 0], [0, 2, 1, 0]],
-    busy: [[0, 4, 1, 3], [5, 3, 0, 4], [0, 2, 3, 4]],
-    chaabi: [[0, 3, 1, 0], [0, 1, 4, 0], [0, 5, 4, 0]],
-    metal: [[0, 5, 3, 4], [0, 2, 5, 3], [5, 3, 4, 0]],
-  },
-  minor: {
-    quiet: [[0, 5, 3, 0], [0, 2, 5, 0], [0, 3, 0, 6]],
-    rising: [[0, 3, 5, 6], [0, 5, 3, 4], [0, 2, 3, 6]],
-    falling: [[0, 6, 5, 4], [5, 3, 2, 0], [0, 6, 3, 0]],
-    busy: [[0, 5, 6, 4], [0, 2, 6, 5], [5, 6, 0, 4]],
-    chaabi: [[0, 3, 4, 0], [0, 6, 3, 0], [0, 2, 4, 0]],
-    metal: [[0, 5, 2, 6], [0, 6, 5, 4], [0, 2, 3, 5]],
-  },
+export function pitchesIn(register: Register, root: number, mode: Mode): number[] {
+  const degrees = scales[mode]
+  return Array.from({ length: register[1] - register[0] + 1 }, (_, index) => register[0] + index)
+    .filter(midi => degrees.includes(pitchClass(midi - root)))
 }
 
-export function chooseProgression(
-  scale: Scale, style: HarmonicStyle, activity: readonly number[], random: number, previous?: readonly number[],
-): readonly number[] {
-  // Pentatonic melodies use the major key's diatonic accompaniment.
-  const pool = progressions[scale === 'minor' ? 'minor' : 'major']
-  const first = activity[0] ?? 0
-  const last = activity.at(-1) ?? first
-  const average = activity.reduce((total, value) => total + value, 0) / Math.max(1, activity.length)
-  const mood = last - first > 0.25 ? 'rising' : first - last > 0.25 ? 'falling' : average > 0.55 ? 'busy' : 'quiet'
-  const candidates = style === 'standard'
-    ? pool[mood]
-    : [...pool[mood].slice(0, 2), ...pool[style]]
-  const unique = candidates.filter((phrase, index) =>
-    candidates.findIndex(other => other.every((degree, bar) => degree === phrase[bar])) === index)
-  const choices = unique.filter(phrase => !previous?.every((degree, bar) => degree === phrase[bar]))
-  return choices[Math.floor(random * choices.length)]
-}
-
-export function chordForDegree(root: number, scale: Scale, degree: number): number[] {
-  const degrees = scale === 'minor' ? scales.minor : scales.major
-  return [degree, degree + 2, degree + 4].map(index => root + degrees[index % 7] + 12 * Math.floor(index / 7))
-}
-const contours = {
-  rise: [-3, -2, 0, 1, 2, 4, 6],
-  fall: [6, 4, 2, 1, 0, -2, -3],
-  arch: [-3, 0, 3, 5, 3, 0, -2],
-  dip: [2, 0, -3, -4, -2, 1, 3],
-}
-
-// Read the shape of the week from normalized activity on either side of its midpoint.
-export function weekContour(levels: readonly number[], bar: number, variation: number) {
-  const early = levels.slice(0, 3).reduce((sum, level) => sum + level, 0)
-  const late = levels.slice(4).reduce((sum, level) => sum + level, 0)
-  if (late - early > 0.55) return contours.rise
-  if (early - late > 0.55) return contours.fall
-  return (bar % 4 < 2) === (variation < 0.7) ? contours.arch : contours.dip
-}
-
-export function melodyPitch(root: number, scale: Scale, chord: number[], level: number, chordWeight: number, previous?: number, contour = 0, repeatPenalty = 2): number {
-  const target = root + 2 + 18 * level + contour
-  const chordClasses = chord.map(note => (note - root) % 12)
-  let best = root
-  let bestScore = Infinity
-  for (let interval = -5; interval <= 24; interval++) {
-    const pitchClass = (interval + 12) % 12
-    const midi = root + interval
-    if (!scales[scale].includes(pitchClass) || (previous !== undefined && Math.abs(previous - midi) > 7)) continue
-    const score = Math.abs(midi - target) - (chordClasses.includes(pitchClass) ? chordWeight : 0)
-      + (midi === previous ? repeatPenalty : 0)
-    if (score < bestScore) {
-      best = midi
-      bestScore = score
-    }
+export function voiceChord(root: number, mode: Mode, degree: number, register: Register, voicing: 'triad' | 'seventh' | 'power') {
+  const degrees = scales[mode === 'pentatonic' ? 'major' : mode]
+  const notes = (voicing === 'seventh' ? [0, 2, 4, 6] : [0, 2, 4]).map(offset =>
+    root + degrees[(degree + offset) % degrees.length])
+  if (voicing === 'power') {
+    const low = register[0] + pitchClass(notes[0] - register[0])
+    return [low, low + 7]
   }
-  return best
+  return [...new Set(notes.map(note => register[0] + pitchClass(note - register[0])))]
+    .filter(note => note <= register[1]).sort((a, b) => a - b)
+}
+
+export function chordRoot(root: number, mode: Mode, degree: number) {
+  return root + scales[mode === 'pentatonic' ? 'major' : mode][degree % 7]
+}
+
+export function leadPitch(
+  candidates: readonly number[], chord: readonly number[], percentile: number,
+  palette: number, strong: boolean, previous?: number,
+): number {
+  // Fold ranks around the center of the register. A high rank can answer downward.
+  const ordered = [...candidates].sort((a, b) =>
+    Math.abs(a - palette) - Math.abs(b - palette) || a - b)
+  const target = ordered[Math.round(percentile * (ordered.length - 1))]
+  const near = candidates.filter(pitch => previous === undefined || Math.abs(pitch - previous) <= 7)
+  const chordPitches = near.filter(pitch => chord.some(note => pitchClass(note) === pitchClass(pitch)))
+  const choices = strong && chordPitches.length ? chordPitches : near
+  return choices.reduce((best, pitch) =>
+    Math.abs(pitch - target) < Math.abs(best - target) ? pitch : best, choices[0])
+}
+
+export function pulseStep(pulse: number, feel: Feel) {
+  return feel.pulses === 12 ? Math.floor(pulse / 3) * 2 + (pulse % 3) / 2 : pulse / 2
+}
+
+export function stepSeconds(step: number, bpm: number, feel: Feel) {
+  const offset = step % 2
+  const swung = offset <= 1 ? offset * (1 + feel.swing) : 1 + feel.swing + (offset - 1) * (1 - feel.swing)
+  return (step - offset + swung) * (30 / bpm)
 }
