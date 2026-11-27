@@ -121,3 +121,11 @@ it('keeps restricted genre modes while accepting compatible scale overrides', ()
   expect(buildSong('modes', fixtures.dense, { arrangement: 'rai', scale: 'major' }).scale).toBe('phrygianDominant')
   expect(buildSong('modes', fixtures.dense, { arrangement: 'ambient', scale: 'pentatonic' }).scale).toBe('pentatonic')
 })
+
+it('keeps low-rank commit notes audible while leaving room for louder accents', () => {
+  const days = calendar(step => step % 7 === 0 ? 1 + step % 5 : 0)
+  const melody = buildSong('quiet commits', days).notes.filter(note => note.voice === 'melody')
+  const velocities = melody.map(note => note.velocity)
+  expect(Math.min(...velocities)).toBeGreaterThanOrEqual(0.46)
+  expect(Math.max(...velocities) - Math.min(...velocities)).toBeGreaterThan(0.2)
+})

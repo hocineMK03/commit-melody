@@ -20,14 +20,14 @@ export function createEngine(bpm: number, arrangement: Arrangement = 'lofi', lea
 
   const reverb = own(new Tone.Reverb({ decay: profile.mix.decay, wet: profile.mix.reverb })).connect(volume)
   const tonalCeiling = own(new Tone.Filter({ frequency: 5000, type: 'lowpass', rolloff: -24 })).connect(reverb)
-  const filters: Array<{ filter: Tone.Filter; ceiling: number }> = []
+  const filters: Array<{ filter: Tone.Filter; ceiling: number; minimum: number }> = []
 
-  function layer(spec: Instrument, highpassHz: number, polyphony: number) {
+  function layer(spec: Instrument, highpassHz: number, polyphony: number, foreground = false) {
     const ceiling = Math.min(5000, spec.lowpass)
     const lowpass = own(new Tone.Filter({ frequency: ceiling, type: 'lowpass', rolloff: -24 }))
     const high = own(new Tone.Filter(highpassHz, 'highpass'))
     high.chain(lowpass, tonalCeiling)
-    filters.push({ filter: lowpass, ceiling })
+    filters.push({ filter: lowpass, ceiling, minimum: foreground ? 0.65 : 0 })
 
     const chorus = spec.chorus ? own(new Tone.Chorus({ frequency: 1.6, delayTime: 3.5, depth: 0.55, wet: 0.33 })).start().connect(high) : high
     const destination = spec.distortion ? own(new Tone.Distortion({ distortion: spec.distortion, oversample: '2x', wet: 0.76 })).connect(chorus) : chorus
@@ -71,12 +71,13 @@ export function createEngine(bpm: number, arrangement: Arrangement = 'lofi', lea
 
   const bass = layer(profile.instruments.bass, 26, 3)
   const chords = layer(profile.instruments.chords, midiHz(profile.registers.chords[0]) * 0.8, 8)
-  const leadSpec = profile.instruments.lead[leadVariant % profile.instruments.lead.length]
+  const chosenLead = profile.instruments.lead[leadVariant % profile.instruments.lead.length]
+  const leadSpec = { ...chosenLead, db: chosenLead.db + 3 }
   const leadHighpass = midiHz(profile.registers.lead[0]) * 0.75
-  const melody = layer(leadSpec, leadHighpass, arrangement === 'metal' ? 4 : 6)
+  const melody = layer(leadSpec, leadHighpass, arrangement === 'metal' ? 4 : 6, true)
   const muted = arrangement === 'metal' ? layer({
     ...leadSpec, lowpass: 1450, envelope: [0.006, 0.075, 0.15, 0.05],
-  }, leadHighpass, 2) : undefined
+  }, leadHighpass, 2, true) : undefined
   const arp = profile.instruments.arp && profile.registers.arp
     ? layer(profile.instruments.arp, midiHz(profile.registers.arp[0]) * 0.7, 4) : undefined
   const sub = profile.instruments.sub ? layer(profile.instruments.sub, 26, 2) : undefined
@@ -116,7 +117,7 @@ export function createEngine(bpm: number, arrangement: Arrangement = 'lofi', lea
   })).connect(drumGain) : undefined
 
   function automate(event: Automation, time: number) {
-    for (const { filter, ceiling } of filters) filter.frequency.setTargetAtTime(ceiling * event.cutoff, time, 0.095)
+    for (const { filter, ceiling, minimum } of filters) filter.frequency.setTargetAtTime(ceiling * Math.max(minimum, event.cutoff), time, 0.095)
     reverb.wet.setTargetAtTime(event.wet, time, 0.14)
     drumSectionGain.gain.setTargetAtTime(drumLevels[event.section], time, 0.045)
   }

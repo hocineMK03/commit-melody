@@ -203,7 +203,7 @@ export function buildSong(username: string, days: readonly ContributionDay[], op
       const muted = arrangement === 'metal' && !accent && day % 4 !== 2
       const gate = muted ? 0.3 : profile.leadGate * (0.66 + 0.34 * level)
       const bend = instrument.bend && day % 2 === rhythmVariant ? -instrument.bend : undefined
-      add('melody', start + day, midi, gate, Math.max(0.32, 0.33 + level * 0.42 + (accent ? 0.07 : 0)), {
+      add('melody', start + day, midi, gate, 0.49 + level * 0.29 + (accent ? 0.05 : 0), {
         articulation: arrangement === 'metal' ? muted ? 'muted' : 'ringing' : undefined,
         bend,
       })
