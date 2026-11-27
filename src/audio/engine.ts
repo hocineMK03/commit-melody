@@ -71,6 +71,9 @@ export function createEngine(bpm: number, arrangement: Arrangement = 'lofi', lea
 
   const bass = layer(profile.instruments.bass, 26, 3)
   const chords = layer(profile.instruments.chords, midiHz(profile.registers.chords[0]) * 0.8, 8)
+  const cleanGuitar = arrangement === 'metal' ? layer({
+    synth: 'fm', db: -15, lowpass: 2700, envelope: [0.006, 0.105, 0.12, 0.1], chorus: true,
+  }, midiHz(profile.registers.chords[0]) * 0.8, 4) : undefined
   const chosenLead = profile.instruments.lead[leadVariant % profile.instruments.lead.length]
   const leadSpec = { ...chosenLead, db: chosenLead.db + 3 }
   const leadHighpass = midiHz(profile.registers.lead[0]) * 0.75
@@ -144,7 +147,7 @@ export function createEngine(bpm: number, arrangement: Arrangement = 'lofi', lea
       envelope?.triggerAttackRelease(duration, time, note.velocity)
       return
     }
-    const sources = { pad: chords, bass, melody: note.articulation === 'muted' ? muted ?? melody : melody, arp, sub }
+    const sources = { pad: note.articulation === 'clean' ? cleanGuitar ?? chords : chords, bass, melody: note.articulation === 'muted' ? muted ?? melody : melody, arp, sub }
     const pitches = [note.midi, ...(note.harmony ?? [])]
     sources[note.voice]?.(pitches, duration, time, note.velocity / Math.sqrt(pitches.length), note.bend)
   }

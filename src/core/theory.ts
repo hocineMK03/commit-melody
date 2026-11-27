@@ -7,13 +7,16 @@ export const scales = {
   dorian: [0, 2, 3, 5, 7, 9, 10],
   harmonicMinor: [0, 2, 3, 5, 7, 8, 11],
   phrygianDominant: [0, 1, 4, 5, 7, 8, 10],
+  phrygian: [0, 1, 3, 5, 7, 8, 10]
 } satisfies Record<Mode, number[]>
 export type Scale = Mode
 
 export const modeNames: Record<Mode, string> = {
   major: 'major', minor: 'minor', pentatonic: 'pentatonic', dorian: 'Dorian',
   harmonicMinor: 'harmonic minor', phrygianDominant: 'Phrygian dominant',
+  phrygian: 'Phrygian'
 }
+
 
 export function hashUsername(username: string): number {
   let hash = 2166136261
@@ -44,7 +47,7 @@ export function voiceChord(root: number, mode: Mode, degree: number, register: R
     root + degrees[(degree + offset) % degrees.length])
   if (voicing === 'power') {
     const low = register[0] + pitchClass(notes[0] - register[0])
-    return [low, low + 7]
+    return [low, low + 7 <= register[1] ? low + 7 : low - 5]
   }
   return [...new Set(notes.map(note => register[0] + pitchClass(note - register[0])))]
     .filter(note => note <= register[1]).sort((a, b) => a - b)

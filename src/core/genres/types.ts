@@ -1,4 +1,4 @@
-export type Mode = 'major' | 'minor' | 'pentatonic' | 'dorian' | 'harmonicMinor' | 'phrygianDominant'
+export type Mode = 'major' | 'minor' | 'pentatonic' | 'dorian' | 'harmonicMinor' | 'phrygianDominant' | 'phrygian'
 export type Register = readonly [low: number, high: number]
 export type Feel = { kind: 'straight' | 'swing' | 'shuffle' | 'compound'; swing: number; pulses: 12 | 16 }
 export type SynthKind = 'sine' | 'triangle' | 'sawtooth' | 'fatsawtooth' | 'square' | 'pwm' | 'fm' | 'pluck'

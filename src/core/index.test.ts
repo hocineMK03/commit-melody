@@ -38,7 +38,7 @@ it('keeps arrangement choices stable across date order, username casing and coun
 it('keeps a single accompaniment bar if the calendar is empty', () => {
   const song = buildSong('empty', [])
   expect(song.steps).toBe(8)
-  expect(song.bpm).toBe(70)
+  expect(song.bpm).toBe(genres.lofi.bpmRange[0])
   expect(song.notes.some(note => note.voice === 'pad')).toBe(true)
   expect(song.notes.some(note => note.voice === 'melody')).toBe(false)
 })
@@ -100,7 +100,7 @@ it('keeps a complete bar when applying swing and compound subdivisions', () => {
 
 it('uses seventh chords for Lo-fi and perfect fifths for Metal riffs', () => {
   expect(voiceChord(60, 'dorian', 0, genres.lofi.registers.chords, 'seventh')).toEqual([48, 51, 55, 58])
-  expect(voiceChord(64, 'minor', 0, genres.metal.registers.chords, 'power')).toEqual([28, 35])
+  expect(voiceChord(64, 'minor', 0, genres.metal.registers.chords, 'power')).toEqual([40, 47])
   const song = buildSong('metal', fixtures.dense, { arrangement: 'metal' })
   expect(song.notes.some(note => note.voice === 'pad' && note.step % 1 === 0.5)).toBe(true)
   expect(song.notes.some(note => note.voice === 'melody' && note.articulation === 'muted')).toBe(true)
@@ -128,4 +128,14 @@ it('keeps low-rank commit notes audible while leaving room for louder accents', 
   const velocities = melody.map(note => note.velocity)
   expect(Math.min(...velocities)).toBeGreaterThanOrEqual(0.46)
   expect(Math.max(...velocities) - Math.min(...velocities)).toBeGreaterThan(0.2)
+})
+
+it('contrasts Metal skanks with heavy riffs and gives Chaabi a plucked response', () => {
+  const metal = buildSong('contrast', fixtures.dense, { arrangement: 'metal' })
+  expect(metal.notes.filter(note => note.voice === 'pad' && note.step < 8).map(note => note.step)).toEqual([1, 3, 5, 7])
+  expect(metal.notes.some(note => note.voice === 'pad' && note.articulation === 'clean')).toBe(true)
+  expect(metal.notes.some(note => note.voice === 'pad' && note.articulation === 'ringing')).toBe(true)
+  const chaabi = buildSong('contrast', fixtures.dense, { arrangement: 'chaabi' })
+  expect(chaabi.feel.pulses).toBe(12)
+  expect(chaabi.notes.some(note => note.voice === 'arp' && note.step % 1 === 0.5)).toBe(true)
 })

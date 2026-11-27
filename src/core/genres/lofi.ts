@@ -2,7 +2,7 @@ import type { GenreProfile } from './types'
 
 const lofi = {
   name: "Lo-fi",
-  bpmRange: [70,90],
+  bpmRange: [80,100],
   tempoCurve: 1.2,
   feel: {
     kind: "swing",

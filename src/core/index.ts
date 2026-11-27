@@ -9,7 +9,7 @@ export { stepSeconds } from './theory'
 
 export interface ContributionDay { date: string; count: number }
 export interface Options { root?: number; scale?: Scale; percussion?: boolean; arrangement?: Arrangement }
-export type Articulation = 'muted' | 'ringing'
+export type Articulation = 'muted' | 'ringing' | 'clean'
 export type Voice = 'pad' | 'bass' | 'melody' | 'kick' | 'hat' | 'snare' | 'arp' | 'sub' | 'timpani' | 'texture'
 export interface NoteEvent {
   step: number
@@ -133,10 +133,16 @@ export function buildSong(username: string, days: readonly ContributionDay[], op
       wet: Math.max(0, Math.min(0.68, profile.mix.reverb + settings.wet)),
     })
 
+    const metal = arrangement === 'metal'
+    const cleanBreak = metal && (section === 'intro' || section === 'breakdown')
+    const riff = rhythmVariant ? [0, 0.5, 1.5, 3, 4, 4.5, 6, 7.5] : [0, 1, 1.5, 3.5, 4, 5, 5.5, 7]
     if (profile.harmonyPattern === 'chugs') {
-      const beats = intensity >= 0.55 ? Array.from({ length: 16 }, (_, index) => index / 2) : [0, 1, 2, 3.5, 4, 5, 6, 7.5]
-      for (const beat of beats) {
-        add('pad', start + beat, chord[0], beat % 2 === 0 ? 0.48 : 0.28, 0.32 + 0.17 * intensity, { harmony: chord.slice(1) })
+      const beats = cleanBreak ? [1, 3, 5, 7] : riff
+      for (const [index, beat] of beats.entries()) {
+        const open = !cleanBreak && index % 4 === 0
+        add('pad', start + beat, chord[0], open ? 0.72 : 0.25, (open ? 0.51 : 0.33) + 0.14 * intensity, {
+          harmony: chord.slice(1), articulation: cleanBreak ? 'clean' : open ? 'ringing' : 'muted',
+        })
       }
     } else if (profile.harmonyPattern !== 'sparse' || sectionChanged || bar % 2 === 0) {
       add('pad', start, chord[0], profile.harmonyPattern === 'sparse' ? 5.6 : 7.75, 0.27 + 0.13 * intensity, { harmony: chord.slice(1) })
@@ -153,13 +159,15 @@ export function buildSong(username: string, days: readonly ContributionDay[], op
 
     if (options.percussion !== false) {
       const drums = profile.drums
-      const kickPulses = intensity >= 0.6 ? [...drums.kick, ...(drums.busyKick ?? [])] : drums.kick
+      const kickPulses = metal
+        ? cleanBreak ? [0, 8] : [...riff.map(beat => beat * 2), ...(intensity >= 0.66 ? drums.busyKick ?? [] : [])]
+        : intensity >= 0.6 ? [...drums.kick, ...(drums.busyKick ?? [])] : drums.kick
       for (const pulse of new Set(kickPulses)) {
         if (section === 'breakdown' && pulse !== 0 && pulse % 4 !== 0) continue
-        add('kick', start + pulseStep(pulse, profile.feel), drums.timbre === 'darbouka' ? pulse % 4 ? 47 : 40 : 34,
+        add('kick', start + pulseStep(pulse, profile.feel), drums.timbre === 'darbouka' ? pulse % 4 ? 50 : 42 : 34,
           0.24, 0.32 + 0.22 * intensity)
       }
-      for (const pulse of drums.snare) {
+      for (const pulse of cleanBreak ? [8] : drums.snare) {
         if (section !== 'intro' || pulse < profile.feel.pulses / 2) {
           add('snare', start + pulseStep(pulse, profile.feel), 0, 0.17, 0.4 + 0.19 * intensity)
         }
@@ -188,6 +196,7 @@ export function buildSong(username: string, days: readonly ContributionDay[], op
     const candidates = pitchesIn(bounds, root, meta.scale)
     const instrument = profile.instruments.lead[leadVariant]
     const dayStart = week * 7
+    const lastActiveDay = counts.slice(dayStart, dayStart + 7).map(count => count > 0).lastIndexOf(true)
     let played = false
     for (let day = 0; day < 7; day++) {
       const index = dayStart + day
@@ -196,12 +205,14 @@ export function buildSong(username: string, days: readonly ContributionDay[], op
       const accent = level > 0.83
       if (played && !accent && pick() > profile.leadDensity * (0.72 + 0.28 * intensity)) continue
       const middle = (bounds[0] + bounds[1]) / 2
-      const answer = arrangement === 'chaabi' || arrangement === 'rai' ? (bar % 2 ? -2 : 2) : (bar % 2 ? -1 : 1)
-      const rank = bar % 2 ? 1 - level : level
-      const midi = leadPitch(candidates, chord, rank, middle + answer, day % 2 === 0 || day === 6, previous)
+      const chaabi = arrangement === 'chaabi'
+      const phraseEnd = (chaabi || metal) && day === lastActiveDay && bar % 2 === 1
+      const answer = chaabi ? (bar % 2 ? 3 - day : day - 2) : (bar % 2 ? -1 : 1) * (arrangement === 'rai' ? 2 : 1)
+      const rank = chaabi && phraseEnd ? 0.22 : bar % 2 ? 1 - level : level
+      const midi = leadPitch(candidates, chord, rank, middle + answer, day % 2 === 0 || day === 6 || phraseEnd, previous)
       if (midi === undefined) continue
-      const muted = arrangement === 'metal' && !accent && day % 4 !== 2
-      const gate = muted ? 0.3 : profile.leadGate * (0.66 + 0.34 * level)
+      const muted = metal && section !== 'main' && !accent
+      const gate = muted ? 0.29 : profile.leadGate * (0.66 + 0.34 * level) + (phraseEnd ? 0.23 : 0)
       const bend = instrument.bend && day % 2 === rhythmVariant ? -instrument.bend : undefined
       add('melody', start + day, midi, gate, 0.49 + level * 0.29 + (accent ? 0.05 : 0), {
         articulation: arrangement === 'metal' ? muted ? 'muted' : 'ringing' : undefined,
@@ -214,6 +225,13 @@ export function buildSong(username: string, days: readonly ContributionDay[], op
     if (profile.registers.arp && profile.instruments.arp && (section === 'main' || section === 'build')) {
       const tones = pitchesIn(profile.registers.arp, root, meta.scale).filter(pitch =>
         chord.some(note => pitchClass(note) === pitchClass(pitch)))
+      if (arrangement === 'chaabi') {
+        const response = bar % 2 ? [3.5, 6.5, 7] : [2.5, 5.5]
+        for (const [index, beat] of response.entries()) {
+          if (tones.length) add('arp', start + beat, tones[(index + rhythmVariant) % tones.length], 0.31, 0.44)
+        }
+        continue
+      }
       const notesPerBar = arrangement === 'ambient' ? 2 : intensity > 0.58 || arrangement === 'eurobeat' ? 16 : 8
       for (let index = 0; index < notesPerBar && tones.length; index++) {
         const beat = index * 8 / notesPerBar
