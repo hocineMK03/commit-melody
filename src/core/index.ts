@@ -144,6 +144,15 @@ export function buildSong(username: string, days: readonly ContributionDay[], op
           harmony: chord.slice(1), articulation: cleanBreak ? 'clean' : open ? 'ringing' : 'muted',
         })
       }
+    } else if (profile.harmonyPattern === 'strum' && profile.guitarRhythms) {
+      const rhythm = profile.guitarRhythms[rhythmVariant]
+      const beats = section === 'breakdown' ? [0, 4] : rhythm
+      for (const [index, beat] of beats.entries()) {
+        const next = beats[index + 1] ?? 8
+        const accent = index === 0 || beat === 4
+        add('pad', start + beat, chord[0], Math.min(next - beat, accent ? 1.35 : 0.62),
+          (accent ? 0.54 : 0.36) + 0.16 * intensity, { harmony: chord.slice(1) })
+      }
     } else if (profile.harmonyPattern !== 'sparse' || sectionChanged || bar % 2 === 0) {
       add('pad', start, chord[0], profile.harmonyPattern === 'sparse' ? 5.6 : 7.75, 0.27 + 0.13 * intensity, { harmony: chord.slice(1) })
     }

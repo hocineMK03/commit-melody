@@ -139,3 +139,14 @@ it('contrasts Metal skanks with heavy riffs and gives Chaabi a plucked response'
   expect(chaabi.feel.pulses).toBe(12)
   expect(chaabi.notes.some(note => note.voice === 'arp' && note.step % 1 === 0.5)).toBe(true)
 })
+
+it('gives Classic Rock shuffled strums and Jungle Rock faster syncopated hits', () => {
+  const classic = buildSong('riff test', fixtures.dense, { arrangement: 'classicRock' })
+  const jungle = buildSong('riff test', fixtures.dense, { arrangement: 'jungleRock' })
+  const guitar = (song: typeof classic) => song.notes.filter(note => note.voice === 'pad' && note.step < 8)
+  expect(classic.feel.kind).toBe('shuffle')
+  expect(jungle.bpm).toBeGreaterThan(classic.bpm)
+  expect(guitar(classic).every(note => Number.isInteger(note.step))).toBe(true)
+  expect(guitar(jungle).some(note => note.step % 1 === 0.5)).toBe(true)
+  expect(guitar(jungle).every(note => note.harmony?.length === 1)).toBe(true)
+})

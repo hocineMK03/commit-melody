@@ -7,14 +7,16 @@ export const scales = {
   dorian: [0, 2, 3, 5, 7, 9, 10],
   harmonicMinor: [0, 2, 3, 5, 7, 8, 11],
   phrygianDominant: [0, 1, 4, 5, 7, 8, 10],
-  phrygian: [0, 1, 3, 5, 7, 8, 10]
+  phrygian: [0, 1, 3, 5, 7, 8, 10],
+  mixolydian: [0, 2, 4, 5, 7, 9, 10],
+  minorPentatonic: [0, 3, 5, 7, 10]
 } satisfies Record<Mode, number[]>
 export type Scale = Mode
 
 export const modeNames: Record<Mode, string> = {
   major: 'major', minor: 'minor', pentatonic: 'pentatonic', dorian: 'Dorian',
   harmonicMinor: 'harmonic minor', phrygianDominant: 'Phrygian dominant',
-  phrygian: 'Phrygian'
+  phrygian: 'Phrygian', mixolydian: 'Mixolydian', minorPentatonic: 'minor pentatonic'
 }
 
 
@@ -42,7 +44,7 @@ export function pitchesIn(register: Register, root: number, mode: Mode): number[
 }
 
 export function voiceChord(root: number, mode: Mode, degree: number, register: Register, voicing: 'triad' | 'seventh' | 'power') {
-  const degrees = scales[mode === 'pentatonic' ? 'major' : mode]
+  const degrees = scales[mode === 'pentatonic' ? 'major' : mode === 'minorPentatonic' ? 'minor' : mode]
   const notes = (voicing === 'seventh' ? [0, 2, 4, 6] : [0, 2, 4]).map(offset =>
     root + degrees[(degree + offset) % degrees.length])
   if (voicing === 'power') {
@@ -54,7 +56,7 @@ export function voiceChord(root: number, mode: Mode, degree: number, register: R
 }
 
 export function chordRoot(root: number, mode: Mode, degree: number) {
-  return root + scales[mode === 'pentatonic' ? 'major' : mode][degree % 7]
+  return root + scales[mode === 'pentatonic' ? 'major' : mode === 'minorPentatonic' ? 'minor' : mode][degree % 7]
 }
 
 export function leadPitch(
