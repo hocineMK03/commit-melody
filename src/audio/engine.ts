@@ -2,13 +2,17 @@ import * as Tone from 'tone'
 import type { Arrangement, NoteEvent } from '@/core'
 
 const sounds = {
-  lofi: { pad: 'triangle', lead: 'triangle', cutoff: 4200, reverb: 0.25, delay: 0.12, padAttack: 0.24, leadRelease: 0.22 },
-  ambient: { pad: 'sine', lead: 'sine', cutoff: 3300, reverb: 0.4, delay: 0.19, padAttack: 0.5, leadRelease: 0.4 },
-  pulse: { pad: 'triangle', lead: 'fatsawtooth', cutoff: 3400, reverb: 0.16, delay: 0.07, padAttack: 0.14, leadRelease: 0.12 },
+  lofi: { pad: 'triangle', lead: 'triangle', cutoff: 4200, reverb: 0.25, delay: 0.12, padAttack: 0.24, leadRelease: 0.22, leadDecay: 0.19, leadSustain: 0.48 },
+  ambient: { pad: 'sine', lead: 'sine', cutoff: 3300, reverb: 0.4, delay: 0.19, padAttack: 0.5, leadRelease: 0.4, leadDecay: 0.19, leadSustain: 0.48 },
+  pulse: { pad: 'triangle', lead: 'fatsawtooth', cutoff: 3400, reverb: 0.16, delay: 0.07, padAttack: 0.14, leadRelease: 0.12, leadDecay: 0.19, leadSustain: 0.48 },
+  chaabi: { pad: 'sine', lead: 'fattriangle', cutoff: 4600, reverb: 0.17, delay: 0.05, padAttack: 0.18, leadRelease: 0.12, leadDecay: 0.11, leadSustain: 0.13 },
+  metal: { pad: 'fatsawtooth', lead: 'sawtooth', cutoff: 3600, reverb: 0.09, delay: 0.05, padAttack: 0.008, leadRelease: 0.09, leadDecay: 0.11, leadSustain: 0.42 },
 } as const
 
 export function createEngine(bpm: number, arrangement: Arrangement = 'lofi') {
   const sound = sounds[arrangement]
+  const metal = arrangement === 'metal'
+  const chaabi = arrangement === 'chaabi'
   const destination = Tone.getDestination()
   const output = new Tone.Volume(-12)
   const compressor = new Tone.Compressor({ threshold: -18, ratio: 3, attack: 0.01, release: 0.2 })
@@ -20,25 +24,26 @@ export function createEngine(bpm: number, arrangement: Arrangement = 'lofi') {
   const filter = new Tone.Filter(sound.cutoff, 'lowpass')
   const delay = new Tone.FeedbackDelay({ delayTime: 60 / bpm * 0.75, feedback: 0.18, wet: sound.delay })
   filter.chain(delay, reverb)
+  const distortion = metal ? new Tone.Distortion({ distortion: 0.6, oversample: '2x', wet: 0.8 }).connect(filter) : undefined
   const pad = new Tone.PolySynth(Tone.Synth, {
     oscillator: { type: sound.pad },
-    envelope: { attack: sound.padAttack, decay: 0.4, sustain: 0.72, release: 1.25 },
-    volume: -13,
-  }).connect(reverb)
+    envelope: { attack: sound.padAttack, decay: metal ? 0.11 : 0.4, sustain: metal ? 0.36 : 0.72, release: metal ? 0.08 : 0.85 },
+    volume: metal ? -19 : -13,
+  }).connect(distortion ?? reverb)
   pad.maxPolyphony = 6
   const bass = new Tone.Synth({
-    oscillator: { type: 'sine' },
+    oscillator: { type: metal ? 'triangle' : 'sine' },
     envelope: { attack: 0.01, decay: 0.28, sustain: 0.65, release: 0.24 },
     volume: -10,
   }).connect(output)
   const melody = new Tone.PolySynth(Tone.Synth, {
     oscillator: { type: sound.lead },
-    envelope: { attack: 0.008, decay: 0.19, sustain: 0.48, release: sound.leadRelease },
-    volume: -8,
-  }).connect(filter)
+    envelope: { attack: 0.008, decay: sound.leadDecay, sustain: sound.leadSustain, release: sound.leadRelease },
+    volume: metal ? -14 : -8,
+  }).connect(distortion ?? filter)
   melody.maxPolyphony = 6
   const kick = new Tone.MembraneSynth({
-    octaves: 2, pitchDecay: 0.035,
+    octaves: chaabi ? 1 : 2, pitchDecay: chaabi ? 0.018 : 0.035,
     envelope: { attack: 0.005, decay: 0.18, sustain: 0, release: 0.12 },
     volume: -16,
   }).connect(output)
@@ -48,6 +53,12 @@ export function createEngine(bpm: number, arrangement: Arrangement = 'lofi') {
     envelope: { attack: 0.005, decay: 0.045, sustain: 0, release: 0.025 },
     volume: -28,
   }).connect(hatFilter)
+  const snareFilter = metal ? new Tone.Filter(1800, 'bandpass').connect(output) : undefined
+  const snare = snareFilter ? new Tone.NoiseSynth({
+    noise: { type: 'white' },
+    envelope: { attack: 0.005, decay: 0.1, sustain: 0, release: 0.04 },
+    volume: -17,
+  }).connect(snareFilter) : undefined
   const durationPerStep = 30 / bpm
   function trigger(note: NoteEvent, gridTime: number) {
     const time = gridTime + note.jitterSeconds
@@ -55,6 +66,8 @@ export function createEngine(bpm: number, arrangement: Arrangement = 'lofi') {
     const frequency = Tone.Frequency(note.midi, 'midi').toFrequency()
     if (note.voice === 'hat') {
       hat.triggerAttackRelease(duration, time, note.velocity)
+    } else if (note.voice === 'snare') {
+      snare?.triggerAttackRelease(duration, time, note.velocity)
     } else if (note.voice === 'kick') {
       kick.triggerAttackRelease(frequency, duration, time, note.velocity)
     } else if (note.voice === 'bass') {
@@ -73,12 +86,8 @@ export function createEngine(bpm: number, arrangement: Arrangement = 'lofi') {
     stop() {
       output.volume.rampTo(-90, 0.035)
       window.setTimeout(() => {
-        for (const node of [hat, hatFilter, kick, melody, bass, pad, delay, filter, reverb, output, compressor, limiter]) node.dispose()
+        for (const node of [snare, snareFilter, hat, hatFilter, kick, melody, bass, pad, distortion, delay, filter, reverb, output, compressor, limiter]) node?.dispose()
       }, 80)
     },
   }
 }
-
-
-
-

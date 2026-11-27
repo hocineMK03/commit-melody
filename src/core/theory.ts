@@ -21,14 +21,49 @@ export function seededRandom(seed: number): () => number {
   }
 }
 
-export function chordForBar(root: number, scale: Scale, bar: number): number[] {
-  // Pentatonic melody uses the major progression as its accompaniment.
-  const minor = scale === 'minor'
-  const degrees = minor ? scales.minor : scales.major
-  const degree = (minor ? [0, 5, 2, 6] : [0, 4, 5, 3])[bar % 4]
-  return [degree, degree + 2, degree + 4].map(index => root + degrees[index % 7] + 12 * Math.floor(index / 7))
+type HarmonicStyle = 'standard' | 'chaabi' | 'metal'
+
+const progressions = {
+  major: {
+    quiet: [[0, 3, 0, 4], [0, 5, 3, 0], [5, 3, 0, 4]],
+    rising: [[0, 1, 3, 4], [0, 3, 5, 4], [0, 5, 1, 4]],
+    falling: [[0, 4, 5, 3], [5, 4, 3, 0], [0, 2, 1, 0]],
+    busy: [[0, 4, 1, 3], [5, 3, 0, 4], [0, 2, 3, 4]],
+    chaabi: [[0, 3, 1, 0], [0, 1, 4, 0], [0, 5, 4, 0]],
+    metal: [[0, 5, 3, 4], [0, 2, 5, 3], [5, 3, 4, 0]],
+  },
+  minor: {
+    quiet: [[0, 5, 3, 0], [0, 2, 5, 0], [0, 3, 0, 6]],
+    rising: [[0, 3, 5, 6], [0, 5, 3, 4], [0, 2, 3, 6]],
+    falling: [[0, 6, 5, 4], [5, 3, 2, 0], [0, 6, 3, 0]],
+    busy: [[0, 5, 6, 4], [0, 2, 6, 5], [5, 6, 0, 4]],
+    chaabi: [[0, 3, 4, 0], [0, 6, 3, 0], [0, 2, 4, 0]],
+    metal: [[0, 5, 2, 6], [0, 6, 5, 4], [0, 2, 3, 5]],
+  },
 }
 
+export function chooseProgression(
+  scale: Scale, style: HarmonicStyle, activity: readonly number[], random: number, previous?: readonly number[],
+): readonly number[] {
+  // Pentatonic melodies use the major key's diatonic accompaniment.
+  const pool = progressions[scale === 'minor' ? 'minor' : 'major']
+  const first = activity[0] ?? 0
+  const last = activity.at(-1) ?? first
+  const average = activity.reduce((total, value) => total + value, 0) / Math.max(1, activity.length)
+  const mood = last - first > 0.25 ? 'rising' : first - last > 0.25 ? 'falling' : average > 0.55 ? 'busy' : 'quiet'
+  const candidates = style === 'standard'
+    ? pool[mood]
+    : [...pool[mood].slice(0, 2), ...pool[style]]
+  const unique = candidates.filter((phrase, index) =>
+    candidates.findIndex(other => other.every((degree, bar) => degree === phrase[bar])) === index)
+  const choices = unique.filter(phrase => !previous?.every((degree, bar) => degree === phrase[bar]))
+  return choices[Math.floor(random * choices.length)]
+}
+
+export function chordForDegree(root: number, scale: Scale, degree: number): number[] {
+  const degrees = scale === 'minor' ? scales.minor : scales.major
+  return [degree, degree + 2, degree + 4].map(index => root + degrees[index % 7] + 12 * Math.floor(index / 7))
+}
 const contours = {
   rise: [-3, -2, 0, 1, 2, 4, 6],
   fall: [6, 4, 2, 1, 0, -2, -3],
@@ -63,4 +98,3 @@ export function melodyPitch(root: number, scale: Scale, chord: number[], level: 
   }
   return best
 }
-

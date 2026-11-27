@@ -124,7 +124,7 @@ export default function Player({ username, days }: { username: string; days: Con
 
   useEffect(() => {
     if (process.env.NODE_ENV !== 'development') return
-    const debugAudio = async () => (await import('@/audio/debug-audio')).debugAudio()
+    const debugAudio = async (genre?: Arrangement) => (await import('@/audio/debug-audio')).debugAudio(genre)
     Object.assign(window, { debugAudio })
   }, [])
 
@@ -151,5 +151,3 @@ export default function Player({ username, days }: { username: string; days: Con
     </section>
   )
 }
-
-

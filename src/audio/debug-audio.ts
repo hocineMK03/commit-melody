@@ -1,8 +1,8 @@
 import * as Tone from 'tone'
-import { buildSong, calendarSteps, type ContributionDay } from '@/core'
+import { buildSong, calendarSteps, type Arrangement, type ContributionDay } from '@/core'
 import { createEngine } from './engine'
 
-export async function debugAudio() {
+export async function debugAudio(arrangement: Arrangement = 'lofi') {
   const patterns = {
     sparse: (step: number) => step % 20 === 0 ? 1 + step % 3 : 0,
     dense: (step: number) => 20 + (83 * step) % 281,
@@ -15,7 +15,7 @@ export async function debugAudio() {
       date: new Date(Date.UTC(2026, 0, 4 + step)).toISOString().slice(0, 10),
       count: countAt(step),
     }))
-    const song = buildSong('debug-' + name, days)
+    const song = buildSong('debug-' + name, days, { arrangement })
     const seconds = 30 / song.bpm
     const previewSteps = Math.min(12 * 8, song.steps)
     const duration = previewSteps * seconds
@@ -24,7 +24,7 @@ export async function debugAudio() {
     let engine: ReturnType<typeof createEngine>
     try {
       Tone.setContext(offline)
-      engine = createEngine(song.bpm)
+      engine = createEngine(song.bpm, arrangement)
     } finally {
       Tone.setContext(live)
     }
@@ -45,8 +45,3 @@ export async function debugAudio() {
   }
   return results
 }
-
-
-
-
-
