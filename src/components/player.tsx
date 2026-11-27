@@ -136,7 +136,7 @@ export default function Player({ username, days }: { username: string; days: Con
   return (
     <section className="player panel" aria-labelledby="player-title">
       <div className="player-head">
-        <div><span className="eyebrow">THE TRACK</span><h2 id="player-title">{song.key} <span>·</span> {song.bpm} BPM</h2></div>
+        <div><h2 id="player-title">{song.key} <span>·</span> {song.bpm} BPM</h2></div>
         <button className="button play" type="button" onClick={play} disabled={!audioReady || state === 'starting'}>
           {state === 'playing' ? '■ Stop' : state === 'starting' ? 'Starting…' : '▶ Play track'}
         </button>

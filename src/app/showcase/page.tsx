@@ -10,7 +10,7 @@ const profiles = ['hocineMK03', 'torvalds', 'sindresorhus']
 export default function Showcase() {
   return (
     <main className="shell showcase">
-      <header className="page-heading"><p className="eyebrow">THE SHOWCASE</p><h1>Developer tracks.</h1><p>Pick a profile to play its calendar and see the GitHub activity behind the track.</p></header>
+      <header className="page-heading"><h1>Developer tracks.</h1><p>Pick a profile to play its calendar and see the GitHub activity behind the track.</p></header>
       <div className="showcase-grid">
         {profiles.map(username => (
           <Link className="showcase-card" key={username} href={'/u/' + username}>
@@ -23,4 +23,3 @@ export default function Showcase() {
     </main>
   )
 }
-

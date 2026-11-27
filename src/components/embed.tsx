@@ -18,7 +18,7 @@ export default function Embed({ username }: { username: string }) {
   }
   return (
     <section className="panel embed" aria-labelledby="embed-title">
-      <div><span className="eyebrow">SHARE YOUR TRACK</span><h2 id="embed-title">Put it on your README.</h2></div>
+      <div><h2 id="embed-title">Put it on your README.</h2></div>
       <div className="embed-actions">
         <button className="button" type="button" onClick={copy}>{copied ? '✓ Markdown copied' : 'Copy Markdown'}</button>
         <a className="button secondary" href={image} download={username + '-commit-melody.png'}>Download PNG ↓</a>

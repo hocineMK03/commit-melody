@@ -42,13 +42,12 @@ export default async function ProfilePage({ params }: Params) {
       <Link className="text-link back" href="/showcase">← Showcase</Link>
       <header className="profile-heading">
         {user?.avatar_url && <Image src={user.avatar_url} width={76} height={76} alt="" unoptimized className="avatar" />}
-        <div><p className="eyebrow">GITHUB SESSION</p><h1>@{profile.username}</h1><p>{user?.name && user.name !== profile.username ? user.name + ' · ' : ''}{user?.created_at ? 'On GitHub since ' + user.created_at.slice(0, 4) : 'Public contribution calendar'}</p></div>
+        <div><h1>@{profile.username}</h1><p>{user?.name && user.name !== profile.username ? user.name + ' · ' : ''}{user?.created_at ? 'On GitHub since ' + user.created_at.slice(0, 4) : 'Public contribution calendar'}</p></div>
         <a className="button secondary" href={'https://github.com/' + profile.username}>GitHub profile ↗</a>
       </header>
       <div className="profile-grid">
         <Player username={profile.username} days={profile.days} />
         <section className="panel profile-stats" aria-labelledby="stats-title">
-          <span className="eyebrow">PUBLIC GITHUB DATA</span>
           <h2 id="stats-title">Track notes</h2>
           {user?.bio && <p className="bio">{user.bio}</p>}
           <dl className="stats-grid">{numbers.map(([value, label]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
@@ -60,4 +59,3 @@ export default async function ProfilePage({ params }: Params) {
     </main>
   )
 }
-
