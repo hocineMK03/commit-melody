@@ -3,6 +3,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import Player from '@/components/player'
+import Embed from '@/components/embed'
 import { isUsername, loadProfile } from '@/lib/profile'
 
 type Params = { params: Promise<{ username: string }> }
@@ -54,6 +55,7 @@ export default async function ProfilePage({ params }: Params) {
           {profile.bestRepo && <div className="featured"><h3>Featured recent repo</h3><a href={'https://github.com/' + profile.username + '/' + encodeURIComponent(profile.bestRepo.name)}>{profile.bestRepo.name} ↗</a><span>★ {profile.bestRepo.stargazers_count.toLocaleString('en-US')}</span></div>}
         </section>
       </div>
+      <Embed username={profile.username} />
     </main>
   )
 }
